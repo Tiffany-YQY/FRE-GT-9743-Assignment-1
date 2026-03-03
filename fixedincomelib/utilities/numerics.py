@@ -91,24 +91,132 @@ class Interpolator1D(ABC):
 class Interpolator1DPCP(Interpolator1D):
 
     def __init__(self, axis1: np.ndarray, values: np.ndarray, extrpolation_method: ExtrapMethod) -> None:
-        super().__init__(axis1, values, InterpMethod.LINEAR, extrpolation_method)
+        super().__init__(axis1, values, InterpMethod.PIECEWISE_CONSTANT_LEFT_CONTINUOUS, extrpolation_method)
         assert self.extrap_method_ == ExtrapMethod.FLAT
 
     def interpolate(self, x: float) -> float:
-        ### TODO
-        pass
+        # flat left extrapolation
+        if x < self.axis1[0]:
+            return float(self.values[0])
+
+        # flat right extrapolation
+        if x >= self.axis1[-1]:
+            return float(self.values[-1])
+
+        # left-continuous buckets: find first knot >= x, return that ordinate
+        for i in range(len(self.axis1) - 1):
+            if x >= self.axis1[i] and x < self.axis1[i+1]:
+                return float(self.values[i+1])
+        
+        return float(self.values[-1])
     
     def gradient_wrt_ordinate(self, x : float):
-        ### TODO
-        pass
+        grad = np.zeros(self.length, dtype=float)
+
+        if x < self.axis1[0]:
+            grad[0] = 1.0
+            return grad
+
+        if x >= self.axis1[-1]:
+            grad[-1] = 1.0
+            return grad
+
+        for i in range(len(self.axis1) - 1):
+            if x >= self.axis1[i] and x < self.axis1[i+1]:
+                grad[i+1] = 1.0
+                return grad
+
+        grad[-1] = 1.0
+        return grad
 
     def integrate(self, start_x : float, end_x : float):
-        ### TODO
-        pass
+        if start_x == end_x:
+            return 0.0
+
+        sign = 1.0
+        a = float(start_x)
+        b = float(end_x)
+        if a > b:
+            a, b = b, a
+            sign = -1.0
+
+        # If only one knot, function is flat everywhere at y0 under this convention
+        if self.length == 1:
+            return sign * (b - a) * float(self.values[0])
+
+        acc = 0.0
+
+        # intervals i = 0..N:
+        # i=0: (-inf, x0] uses y0
+        # i=1..N-1: (x_{i-1}, x_i] uses y_i
+        # i=N: (x_{N-1}, inf) uses y_{N-1}
+        for i in range(self.length + 1):
+            if i == 0:
+                interval_s = -np.inf
+                interval_e = self.axis1[0]
+                idx = 0
+            elif i == self.length:
+                interval_s = self.axis1[-1]
+                interval_e = np.inf
+                idx = self.length - 1
+            else:
+                interval_s = self.axis1[i - 1]
+                interval_e = self.axis1[i]
+                idx = i
+
+            seg_s = a if interval_s == -np.inf else max(a, interval_s)
+            seg_e = b if interval_e == np.inf else min(b, interval_e)
+
+            if seg_e > seg_s:
+                acc += (seg_e - seg_s) * float(self.values[idx])
+
+            # once we passed the upper bound, we can stop
+            if interval_e >= b:
+                break
+
+        return sign * acc
 
     def gradient_of_integrated_value_wrt_ordinate(self, start_x : float, end_x : float):
-        ### TODO
-        pass
+        grad = np.zeros(self.length, dtype=float)
+
+        if start_x == end_x:
+            return grad
+
+        sign = 1.0
+        a = float(start_x)
+        b = float(end_x)
+        if a > b:
+            a, b = b, a
+            sign = -1.0
+
+        if self.length == 1:
+            grad[0] = (b - a)
+            return sign * grad
+
+        for i in range(self.length + 1):
+            if i == 0:
+                interval_s = -np.inf
+                interval_e = self.axis1[0]
+                idx = 0
+            elif i == self.length:
+                interval_s = self.axis1[-1]
+                interval_e = np.inf
+                idx = self.length - 1
+            else:
+                interval_s = self.axis1[i - 1]
+                interval_e = self.axis1[i]
+                idx = i
+
+            seg_s = a if interval_s == -np.inf else max(a, interval_s)
+            seg_e = b if interval_e == np.inf else min(b, interval_e)
+
+            if seg_e > seg_s:
+                grad[idx] += (seg_e - seg_s)
+
+            if interval_e >= b:
+                break
+
+        return sign * grad
 
 class InterpolatorFactory:
 
